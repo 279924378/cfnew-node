@@ -17,7 +17,30 @@ jobs:
           set -euo pipefail
           API=https://panel.enzonic.com/api/cloud/v1
           AUTH="Authorization: Bearer $ENZONIC_TOKEN"
+          echo "== 1. check token: GET /projects =="
+          code=$(curl -s -o /tmp/projects.json -w "%{http_code}" "$API/projects" -H "$AUTH")
+          echo "GET /projects -> HTTP $code"
+          cat /tmp/projects.json; echo
+          if [ "$code" != "200" ]; then echo "FAILED at GET /projects (token or API problem)"; exit 1; fi
+          RESOLVED=$(jq -r 'if type=="array" then .[] elif has("projects") then .projects[] elif has("data") then .data[] else empty end | select(.name=="cfnewnodeyc1207" or .slug=="cfnewnodeyc1207") | .id // empty' /tmp/projects.json | head -n 1)
+          if [ -n "$RESOLVED" ]; then echo "resolved project id: $RESOLVED"; PROJECT_ID="$RESOLVED"; else echo "project not found by name, using PROJECT_ID from env"; fi
+          echo "== 2. pack =="
           tar -czf /tmp/site.tgz -C . --exclude=./.git --exclude=./node_modules .
-          UP=$(curl -fsS -X POST $API/uploads -H "$AUTH" -H "Content-Type: application/json" -d '{"filename":"site.tgz"}')
-          curl -fsS -X PUT "$(echo "$UP" | jq -r .put_url)" -H "Content-Type: application/gzip" --data-binary @/tmp/site.tgz
-          curl -fsS -X POST $API/projects/$PROJECT_ID/deployments -H "$AUTH" -H "Content-Type: application/json" -d "$(jq -nc --arg u "$(echo "$UP" | jq -r .upload_id)" '{upload_id: $u, target: "production"}')"
+          echo "== 3. POST /uploads =="
+          code=$(curl -s -o /tmp/up.json -w "%{http_code}" -X POST "$API/uploads" -H "$AUTH" -H "Content-Type: application/json" -d '{"filename":"site.tgz"}')
+          echo "POST /uploads -> HTTP $code"
+          cat /tmp/up.json; echo
+          if [ "$code" != "200" ] && [ "$code" != "201" ]; then echo "FAILED at POST /uploads"; exit 1; fi
+          PUT_URL=$(jq -r .put_url /tmp/up.json)
+          UPLOAD_ID=$(jq -r .upload_id /tmp/up.json)
+          echo "== 4. PUT file =="
+          code=$(curl -s -o /tmp/put.out -w "%{http_code}" -X PUT "$PUT_URL" -H "Content-Type: application/gzip" --data-binary @/tmp/site.tgz)
+          echo "PUT upload -> HTTP $code"
+          cat /tmp/put.out; echo
+          if [ "$code" != "200" ] && [ "$code" != "201" ] && [ "$code" != "204" ]; then echo "FAILED at PUT upload"; exit 1; fi
+          echo "== 5. POST /projects/$PROJECT_ID/deployments =="
+          code=$(curl -s -o /tmp/dep.json -w "%{http_code}" -X POST "$API/projects/$PROJECT_ID/deployments" -H "$AUTH" -H "Content-Type: application/json" -d "$(jq -nc --arg u "$UPLOAD_ID" '{upload_id: $u, target: "production"}')")
+          echo "POST deployments -> HTTP $code"
+          cat /tmp/dep.json; echo
+          if [ "$code" != "200" ] && [ "$code" != "201" ] && [ "$code" != "202" ]; then echo "FAILED at POST deployments"; exit 1; fi
+          echo "DEPLOY OK"
