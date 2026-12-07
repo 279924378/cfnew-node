@@ -9,7 +9,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: enzonic/deploy-action@v1
-        with:
-          token: ${{ secrets.ENZONIC_TOKEN }}
-          project: cfnewnodeyc1207
+      - name: Deploy to Enzonic
+        env:
+          ENZONIC_TOKEN: ${{ secrets.ENZONIC_TOKEN }}
+          PROJECT_ID: 01m97dczj3gdwr875x9snfm256
+        run: |
+          set -euo pipefail
+          API=https://panel.enzonic.com/api/cloud/v1
+          AUTH="Authorization: Bearer $ENZONIC_TOKEN"
+          tar -czf /tmp/site.tgz -C . --exclude=./.git --exclude=./node_modules .
+          UP=$(curl -fsS -X POST $API/uploads -H "$AUTH" -H "Content-Type: application/json" -d '{"filename":"site.tgz"}')
+          curl -fsS -X PUT "$(echo "$UP" | jq -r .put_url)" -H "Content-Type: application/gzip" --data-binary @/tmp/site.tgz
+          curl -fsS -X POST $API/projects/$PROJECT_ID/deployments -H "$AUTH" -H "Content-Type: application/json" -d "$(jq -nc --arg u "$(echo "$UP" | jq -r .upload_id)" '{upload_id: $u, target: "production"}')"
