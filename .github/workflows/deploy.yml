@@ -12,7 +12,7 @@ jobs:
       - name: Deploy to Enzonic
         env:
           ENZONIC_TOKEN: ${{ secrets.ENZONIC_TOKEN }}
-          PROJECT_ID: 01m97dczj3gdwr875x9snfm256
+          PROJECT_ID: 01m9at6fgsn2tc9qbgx4kk7xkx
         run: |
           set -euo pipefail
           API=https://panel.enzonic.com/api/cloud/v1
